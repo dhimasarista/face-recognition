@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Capture</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+        }
+        #video-container {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            border: 2px solid #333;
+            background-color: #000;
+        }
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #capture-button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        #status {
+            margin-top: 10px;
+            font-size: 18px;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <h1>Face Detection & Capture</h1>
+    <div id="video-container">
+        <video id="video" width="640" height="480" autoplay muted></video>
+    </div>
+    <button id="capture-button">Manual Capture</button>
+    <div id="status">Initializing...</div>
+
+    <script>
+        const video = document.getElementById('video');
+        const captureButton = document.getElementById('capture-button');
+        const statusDiv = document.getElementById('status');
+        const videoContainer = document.getElementById('video-container');
+
+        let captureTimeout;
+        let isProcessing = false;
+        const CAPTURE_COOLDOWN = 5000; // 5 seconds cooldown
+
+        // 1. Load Models
+        Promise.all([
+            faceapi.nets.tinyFaceDetector.loadFromUri('https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights'),
+            faceapi.nets.faceLandmark68Net.loadFromUri('https://cdn.jsdelivr.net.npm/face-api.js@0.22.2/weights'),
+            faceapi.nets.faceRecognitionNet.loadFromUri('https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights'),
+        ]).then(startVideo);
+
+        // 2. Start Video Stream
+        async function startVideo() {
+            statusDiv.textContent = 'Starting webcam...';
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+                video.srcObject = stream;
+            } catch (err) {
+                console.error("Error accessing webcam:", err);
+                statusDiv.textContent = 'Error: Could not access webcam.';
+            }
+        }
+
+        video.addEventListener('play', () => {
+            statusDiv.textContent = 'Detecting faces...';
+            const canvas = faceapi.createCanvasFromMedia(video);
+            videoContainer.append(canvas);
+            const displaySize = { width: video.width, height: video.height };
+            faceapi.matchDimensions(canvas, displaySize);
+
+            // 3. Face Detection Loop
+            setInterval(async () => {
+                const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks();
+                
+                const resizedDetections = faceapi.resizeResults(detections, displaySize);
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+                faceapi.draw.drawDetections(canvas, resizedDetections);
+                faceapi.draw.drawFaceLandmarks(canvas, resizedDetections);
+
+                // 4. Automatic Capture Logic
+                if (detections.length > 0 && !isProcessing) {
+                     statusDiv.textContent = `Face detected! Capturing in 1 second...`;
+                     setTimeout(() => captureImage('auto'), 1000);
+                } else if (detections.length === 0 && !isProcessing) {
+                    statusDiv.textContent = 'Detecting faces...';
+                }
+
+            }, 100); // Check for faces every 100ms
+        });
+
+        // 5. Manual Capture Event
+        captureButton.addEventListener('click', () => {
+            if (!isProcessing) {
+                captureImage('manual');
+            } else {
+                statusDiv.textContent = 'Please wait, a capture is in progress.';
+            }
+        });
+
+        // 6. Capture and Send Image function
+        function captureImage(source) {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            statusDiv.textContent = `Capturing image (${source})...`;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            const dataUrl = canvas.toDataURL('image/png');
+
+            // Send to backend
+            fetch('/api/v1/capture', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ image: dataUrl })
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log('Success:', data);
+                statusDiv.textContent = `Image captured and saved! (${source})`;
+                setTimeout(() => {
+                    isProcessing = false;
+                }, CAPTURE_COOLDOWN);
+            })
+            .catch((error) => {
+                console.error('Error:', error);
+                statusDiv.textContent = 'Error saving image.';
+                setTimeout(() => {
+                    isProcessing = false;
+                }, CAPTURE_COOLDOWN);
+            });
+        }
+    </script>
+</body>
+</html>

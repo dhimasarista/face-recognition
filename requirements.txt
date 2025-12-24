@@ -1,0 +1,28 @@
+# Web Framework
+fastapi
+
+# ASGI Server
+uvicorn[standard]
+
+# Pydantic & Settings
+pydantic[email]
+pydantic-settings
+
+# Database & ORM
+sqlmodel
+alembic
+
+# Templating
+jinja2
+
+# Environment Variables
+python-dotenv
+
+# Password Hashing
+passlib[bcrypt]
+
+# Optional: if using watchfiles for auto-reload (uvicorn uses this)
+watchfiles
+
+psycopg2-binary
+argon2-cffi
